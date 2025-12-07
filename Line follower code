@@ -1,0 +1,102 @@
+// Pines sensores (ajusta según tu conexión al ESP32)
+const int sensores[8] = {32, 33, 25, 26, 27, 14, 12, 13};
+
+//  Pines motores
+const int ENA = 4;   // PWM Motor izquierdo
+const int IN1 = 16;
+const int IN2 = 17;
+const int ENB = 5;   // PWM Motor derecho
+const int IN3 = 18;
+const int IN4 = 19;
+
+//Configuración PWM (ESP32 usa ledcWrite, no analogWrite)
+const int canalA = 0;
+const int canalB = 1;
+const int freq = 5000;      // Frecuencia PWM
+const int resolucion = 8;   // 8 bits → rango 0–255
+
+//Control
+int velocidadBase = 150;  // Velocidad media
+float Kp = 0.05;          // Constante proporcional (ajústala a tu robot)
+
+void setup() {
+  Serial.begin(115200);
+
+  // Configurar sensores
+  for (int i = 0; i < 8; i++) {
+    pinMode(sensores[i], INPUT);
+  }
+
+  // Configurar pines motores
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
+
+  // Configurar canales PWM
+  ledcSetup(canalA, freq, resolucion);
+  ledcSetup(canalB, freq, resolucion);
+  ledcAttachPin(ENA, canalA);
+  ledcAttachPin(ENB, canalB);
+
+  Serial.println("Seguidor de línea iniciado");
+}
+
+void loop() {
+  int lectura[8];
+  int pos = 0;
+  int numActivos = 0;
+
+  // Leer sensores (0 = negro, 1 = blanco → invertimos)
+  for (int i = 0; i < 8; i++) {
+    lectura[i] = digitalRead(sensores[i]);
+    if (lectura[i] == 0) { // línea negra detectada
+      pos += (i + 1) * 1000;
+      numActivos++;
+    }
+  }
+
+  int posicion = 0;
+  if (numActivos > 0) {
+    posicion = pos / numActivos;
+  } else {
+    detenerMotores();
+    return;
+  }
+
+  // Centro ideal = 4500 (mitad entre 1000 y 8000)
+  int error = posicion - 4500;
+
+  // Control proporcional
+  int correccion = error * Kp;
+
+  int velocidadIzq = velocidadBase + correccion;
+  int velocidadDer = velocidadBase - correccion;
+
+  // Limitar velocidades
+  velocidadIzq = constrain(velocidadIzq, 0, 255);
+  velocidadDer = constrain(velocidadDer, 0, 255);
+
+  moverMotores(velocidadIzq, velocidadDer);
+
+  delay(1); // Pequeña pausa para estabilidad
+}
+
+//Funciones auxiliares
+
+void moverMotores(int velIzq, int velDer) {
+  // Motor izquierdo (avanza)
+  digitalWrite(IN1, HIGH);
+  digitalWrite(IN2, LOW);
+  ledcWrite(canalA, velIzq);
+
+  // Motor derecho (avanza)
+  digitalWrite(IN3, HIGH);
+  digitalWrite(IN4, LOW);
+  ledcWrite(canalB, velDer);
+}
+
+void detenerMotores() {
+  ledcWrite(canalA, 0);
+  ledcWrite(canalB, 0);
+}
